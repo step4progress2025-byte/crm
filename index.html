@@ -4334,7 +4334,7 @@ async function confirmMetaBulkUpload(){
   btn.disabled=true;btn.textContent='Uploading…';
   const validLeads=mbuParsedLeads.filter(l=>l.country);
   const batchId=crypto.randomUUID();
-  let uploaded=0, failed=0;
+  let uploaded=0, failed=0, dupBlocked=0;
   for(const l of validLeads){
     const office=COUNTRY_DEFAULT_OFFICE[l.country]||null;
     const _ownM=existingOwnerForNumber(l.mobile,null);
@@ -4360,7 +4360,8 @@ async function confirmMetaBulkUpload(){
     const _mws=(canSwitchOpsViewUser()&&superAdminOpsView)?superAdminOpsView:((myTeamCategory==='Domestic'||myTeamCategory==='International')?myTeamCategory:null);
     let{data:inserted,error}=await sb.from('leads').insert(_mws?{..._mrow,workstream:_mws}:_mrow).select();
     if(error&&_mws&&/workstream/i.test(error.message||'')){({data:inserted,error}=await sb.from('leads').insert(_mrow).select());}
-    if(error){failed++;console.error('Bulk upload row failed:',l,error);}
+    if(isDupBlocked(error)){dupBlocked++;alertDupBlocked({name:_mrow.name,mobile:_mrow.mobile,city:_mrow.city});}
+    else if(error){failed++;console.error('Bulk upload row failed:',l,error);}
     else{
       uploaded++;
       if(inserted?.[0]?.id) logActivity(inserted[0].id,'created',`Bulk-uploaded Meta lead${picked.name?' — assigned to '+picked.name:''}`);
@@ -4381,6 +4382,7 @@ async function confirmMetaBulkUpload(){
   btn.disabled=false;btn.textContent='Upload these leads';
   document.getElementById('mbu-done-summary').innerHTML=
     `${uploaded} lead${uploaded!==1?'s':''} uploaded successfully.` +
+    (dupBlocked?`<br><span style="color:var(--rose)">${dupBlocked} row(s) NOT added — already exist as leads (duplicates).</span>`:'') +
     (failed?`<br><span style="color:var(--rose)">${failed} row(s) failed — check the console for details.</span>`:'') +
     (mbuParsedLeads.length-validLeads.length?`<br><span style="color:var(--gold)">${mbuParsedLeads.length-validLeads.length} row(s) skipped — unknown country.</span>`:'');
   document.getElementById('mbu-undo-btn').style.display=mbuLastBatchId?'inline-flex':'none';
@@ -10044,6 +10046,20 @@ function crossDupBadge(l){
   const tip=isAgentUser()?'This student seems to already exist in the system.':(l.duplicate_note||'');
   return `<span class="dup-badge" style="background:#FEE2E2;color:#991B1B" title="${esc(tip)}">${l.duplicate_status==='duplicate'?'DUPLICATE · another lead':'POSSIBLE DUPLICATE'}</span>`;
 }
+function showDupModal(title,text,blocked){
+  // A proper pop-up (not a toast): the text names a country/office, which the toast filter would hide, and it must stay until read.
+  const old=document.getElementById('dup-modal-ov');if(old)old.remove();
+  const ov=document.createElement('div');ov.id='dup-modal-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML=`<div style="background:#fff;max-width:460px;width:100%;border-radius:14px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,.35);border-top:5px solid #DC2626">
+    <div style="font-size:17px;font-weight:700;color:#991B1B;margin-bottom:8px">${esc(title)}</div>
+    <div style="font-size:14px;line-height:1.5;color:#1f2937;margin-bottom:16px">${esc(text)}</div>
+    <div style="text-align:right"><button class="btn btn-p" onclick="document.getElementById('dup-modal-ov').remove()">OK</button></div></div>`;
+  document.body.appendChild(ov);
+}
+function isDupBlocked(err){return !!(err&&/DUPLICATE_BLOCKED/.test(err.message||''));}
+function dupBlockedText(err){return String(err.message||'').replace(/^.*DUPLICATE_BLOCKED:\s*/,'');}
+async function alertDupBlocked(d){try{await sb.rpc('dup_alert',{p_name:d.name||'',p_mobile:d.mobile||'',p_city:d.city||'',p_dest:d.destination||''});}catch(e){}}
 function canDismissDup(){return !!(isOwner||isSuperAdmin||['Admin','Manager','Director'].includes(myRole));}
 function renderDupBanner(l){
   const b=document.getElementById('ld-dup-banner');if(!b)return;
@@ -10315,13 +10331,19 @@ async function saveLead(){
     if(!error)toast('Lead added: '+name);
     if(!error&&res.data&&res.data[0]&&(res.data[0].duplicate_status==='duplicate'||res.data[0].duplicate_status==='possible')){
       try{playDuplicateLeadChime();}catch(e){}
-      toast(isAgentUser()?'⚠️ This student seems to already exist in our system. Management has been told.':'⚠️ '+(res.data[0].duplicate_note||'Possible duplicate of an existing lead.'));
+      showDupModal('⚠️ Possible duplicate',isAgentUser()?'This student may already exist in our system. Management has been told.':(res.data[0].duplicate_note||'Possible duplicate of an existing lead.'),false);
     }
     if(!error&&data.next_followup)warnIfHoliday(data.next_followup,data.office);
     if(!error&&newLeadId)logEvents.forEach(([type,detail])=>logActivity(newLeadId,type,detail));
     logEvents=[]; // already logged above for the new-lead case; prevent double-logging below
   }
   btn.disabled=false;
+  if(isDupBlocked(error)){
+    alertDupBlocked(data);
+    try{playDuplicateLeadChime();}catch(e){}
+    showDupModal('⛔ Lead not added — duplicate',dupBlockedText(error),true);
+    return;
+  }
   if(error){setSyncErr();toast('Error saving lead: '+error.message);return;}
   // Every assigned lead must have one actionable assignment task. For edits,
   // only a newly assigned/reassigned counsellor needs the task check; for new
@@ -11918,7 +11940,7 @@ async function balCommit(){
   const balBatchId=crypto.randomUUID();
   let toImport=balPreviewData.filter(r=>r._valid);
   if(dupMode==='skip')toImport=toImport.filter(r=>!r._duplicate);
-  let imported=0,failed=0;
+  let imported=0,failed=0,dupBlocked=0;
   for(const r of toImport){
     const country=forcedCountry||r.country||'India';
     const office=COUNTRY_DEFAULT_OFFICE[country]||'India HQ';
@@ -11937,11 +11959,12 @@ async function balCommit(){
     const _ws=(canSwitchOpsViewUser()&&superAdminOpsView)?superAdminOpsView:((myTeamCategory==='Domestic'||myTeamCategory==='International')?myTeamCategory:null);
     let{data:inserted,error}=await sb.from('leads').insert(_ws?{..._row,workstream:_ws}:_row).select('id');
     if(error&&_ws&&/workstream/i.test(error.message||'')){({data:inserted,error}=await sb.from('leads').insert(_row).select('id'));}
-    if(error)failed++;
+    if(isDupBlocked(error)){dupBlocked++;alertDupBlocked(_row);}
+    else if(error)failed++;
     if(!error){imported++;if(inserted?.[0]?.id)await logActivity(inserted[0].id,'created',`Bulk imported lead — assigned to ${counsellor||'Unassigned'}`);}
   }
   if(imported>0){try{await sb.from('meta_bulk_uploads').insert({id:balBatchId,filename:(typeof balFileName!=='undefined'&&balFileName)||'Bulk Add Leads',lead_count:imported,uploaded_by:currentUser?.id});}catch(e){}}
-  toast(`Imported ${imported} lead(s).`+(failed?` ${failed} failed — check the file and try those again.`:''));
+  toast(`Imported ${imported} lead(s).`+(dupBlocked?` ${dupBlocked} NOT added because they already exist as leads.`:'')+(failed?` ${failed} failed — check the file and try those again.`:''));
   if(imported>0)showUndoToast(`Imported ${imported} lead(s)`,()=>undoUploadBatch(balBatchId),15000);
   btn.disabled=false;
   closeModal('modal-bal-wizard');

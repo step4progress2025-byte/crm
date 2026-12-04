@@ -2844,6 +2844,7 @@ What would you like help with today?</div>
       </div>
     </div>
     <div id="ld-response-stat-banner" style="background:var(--paper);color:var(--ink2);font-size:12px;padding:6px 32px;text-align:center;border-bottom:1px solid var(--line)"></div>
+    <div id="ld-dup-banner" style="display:none;background:#FEE2E2;color:#991B1B;font-size:13px;font-weight:600;padding:10px 32px;border-bottom:1px solid #FCA5A5;line-height:1.5"></div>
     <div id="ld-viewonly-banner" style="display:none !important;background:var(--gold-l);color:var(--gold);font-size:12px;font-weight:600;padding:8px 32px;text-align:center">👁️ View-only — India's leads can be viewed but not edited from your account.</div>
     <!-- Body: 3-column grid -->
     <div style="padding:28px 32px;flex:1;max-width:1400px;width:100%;margin:0 auto">
@@ -6474,7 +6475,7 @@ function updateNotifBadge(){
 function renderNotifPanel(){
   const el=document.getElementById('notif-list');if(!el)return;
   if(!notifItems.length){el.innerHTML='<div style="padding:26px 14px;text-align:center;font-size:12px;color:var(--ink3)">No notifications yet.</div>';return;}
-  const icon={assigned:'📌',new:'📥',sop:'✍️',documents:'📎',doc_change:'🗂️',update:'✏️'};
+  const icon={assigned:'📌',new:'📥',sop:'✍️',documents:'📎',doc_change:'🗂️',update:'✏️',duplicate:'⚠️'};
   el.innerHTML=notifItems.map(n=>`<div onclick="openNotif(${n.id})" style="display:flex;gap:9px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;background:${n.read_at?'transparent':'rgba(224,36,94,.07)'}">
     <div style="font-size:16px;line-height:1.3">${icon[n.kind]||'🔔'}</div>
     <div style="flex:1;min-width:0">
@@ -6521,7 +6522,7 @@ function addNotifRows(rows,announce){
   const p=document.getElementById('notif-panel');if(p&&p.style.display==='flex')renderNotifPanel();
   if(announce&&fresh.length&&notifPrefs.enabled&&!notifMuted()){
     if(notifPrefs.sound)playNewLeadChime();
-    toast(fresh.length===1?(({assigned:'📌 ',new:'📥 ',sop:'✍️ ',documents:'📎 ',doc_change:'🗂️ '})[fresh[0].kind]||'🔔 ')+fresh[0].title:'🔔 '+fresh.length+' new notifications');
+    toast(fresh.length===1?(({assigned:'📌 ',new:'📥 ',sop:'✍️ ',documents:'📎 ',doc_change:'🗂️ ',duplicate:'⚠️ '})[fresh[0].kind]||'🔔 ')+fresh[0].title:'🔔 '+fresh.length+' new notifications');
   }
 }
 async function startNotifications(){
@@ -7614,7 +7615,7 @@ function _renderLeadsCore(){
       ${canBulkAct?`<td onclick="event.stopPropagation()"><input type="checkbox" class="bulk-lead-checkbox" data-id="${l.id}" ${bulkSel.has(String(l.id))?'checked':''} onchange="onBulkCheckboxChange()" style="cursor:pointer"></td>`:''}
       <td style="font-size:12px;color:var(--ink3);font-weight:600">${i+1}</td>
       <td style="font-size:11px;font-weight:600;color:var(--pine);font-style:italic">${esc(l.lead_id||l.id.substring(0,8))}</td>
-      <td><div class="nc"><div class="av" style="background:${abg};color:${atx}">${ini(l.name)}</div><div><div class="ln">${esc(l.name)}${dupBadge(l)}</div><div class="lc">${esc(l.city||'—')}</div></div></div></td>
+      <td><div class="nc"><div class="av" style="background:${abg};color:${atx}">${ini(l.name)}</div><div><div class="ln">${esc(l.name)}${dupBadge(l)||crossDupBadge(l)}</div><div class="lc">${esc(l.city||'—')}</div></div></div></td>
       <td style="font-size:12px;color:var(--ink3)">${esc(l.mobile||'—')}</td>
       <td onclick="event.stopPropagation()">${contactIcons(l.mobile,l.email,{size:24,leadId:l.id,leadName:l.name})}</td>
       <td style="font-size:12px">${esc(l.program||'—')}</td>
@@ -7847,6 +7848,7 @@ function openLeadDetail(id){
       if(banner)banner.style.display='none';
     }
   }
+  try{renderDupBanner(l);}catch(e){}
   loadDocsFS(id);
   try{ loadPortalLinkFS(id); }catch(e){}
   loadUniversityLinks(id,true);
@@ -10036,6 +10038,32 @@ function buildDupMap(){
   for(const [k,v] of [...dupMap]) if(v.length<2) dupMap.delete(k);
 }
 function dupGroup(l){return dupMap.get(normalizePhone(l.mobile))||null;}
+// ── Cross-country duplicate flag (set by the database, crm_0044): covers leads in other countries/offices that this person cannot see ──
+function crossDupBadge(l){
+  if(!l||(l.duplicate_status!=='duplicate'&&l.duplicate_status!=='possible'))return '';
+  const tip=isAgentUser()?'This student seems to already exist in the system.':(l.duplicate_note||'');
+  return `<span class="dup-badge" style="background:#FEE2E2;color:#991B1B" title="${esc(tip)}">${l.duplicate_status==='duplicate'?'DUPLICATE · another lead':'POSSIBLE DUPLICATE'}</span>`;
+}
+function canDismissDup(){return !!(isOwner||isSuperAdmin||['Admin','Manager','Director'].includes(myRole));}
+function renderDupBanner(l){
+  const b=document.getElementById('ld-dup-banner');if(!b)return;
+  if(!l||(l.duplicate_status!=='duplicate'&&l.duplicate_status!=='possible')){b.style.display='none';b.innerHTML='';return;}
+  const msg=isAgentUser()
+    ?'⚠️ This student seems to already exist in our system. Management has been told, so please do not add this lead again.'
+    :'⚠️ '+esc(l.duplicate_note||'This seems to belong to another existing lead.');
+  b.style.display='block';
+  b.innerHTML=msg+(canDismissDup()?` <button class="btn" style="margin-left:10px;font-size:11px;padding:3px 10px" onclick="dismissDup('${escJs(String(l.id))}')">Not a duplicate</button>`:'');
+}
+async function dismissDup(id){
+  if(!canDismissDup())return;
+  if(!confirm('Mark this lead as NOT a duplicate? The flag on this lead will be removed. The other lead keeps its own flag until someone on that side dismisses it.'))return;
+  const{error}=await sb.from('leads').update({duplicate_status:'dismissed'}).eq('id',id);
+  if(error){toast('Could not update: '+error.message);return;}
+  const l=(allLeads.length?allLeads:leads).find(x=>String(x.id)===String(id));
+  if(l)l.duplicate_status='dismissed';
+  try{renderDupBanner(l);renderLeads();}catch(e){}
+  toast('Marked as not a duplicate.');
+}
 function dupBadge(l){
   const g=dupGroup(l); if(!g) return '';
   const others=g.filter(x=>x.id!==l.id);
@@ -10285,6 +10313,10 @@ async function saveLead(){
     let newLeadId=null;
     if(!error&&res.data){allLeads.unshift(res.data[0]);syncLeadsView();newLeadId=res.data[0].id;newlyCreatedLeadId=newLeadId;logEvents.push(['created',`Lead created, assigned to ${data.counsellor||'Unassigned'}`]);if(pendingQueryConversionId)await markPendingQueryConverted(newLeadId);}
     if(!error)toast('Lead added: '+name);
+    if(!error&&res.data&&res.data[0]&&(res.data[0].duplicate_status==='duplicate'||res.data[0].duplicate_status==='possible')){
+      try{playDuplicateLeadChime();}catch(e){}
+      toast(isAgentUser()?'⚠️ This student seems to already exist in our system. Management has been told.':'⚠️ '+(res.data[0].duplicate_note||'Possible duplicate of an existing lead.'));
+    }
     if(!error&&data.next_followup)warnIfHoliday(data.next_followup,data.office);
     if(!error&&newLeadId)logEvents.forEach(([type,detail])=>logActivity(newLeadId,type,detail));
     logEvents=[]; // already logged above for the new-lead case; prevent double-logging below

@@ -5944,7 +5944,7 @@ pruneIndiaFromCrmDropdowns();
     if(payload.new&&payload.new.sender_id!==currentUser.id){checkUnreadDmCount();} // plays the tone itself when the unread count rises
   }).subscribe();
   // Fallback fast poll (every 10s) in case realtime isn't enabled for this table.
-  if(!window._dmFastPoll){window._dmFastPoll=setInterval(()=>{if(currentUser&&!document.hidden)checkUnreadDmCount();},30000);}
+  if(!window._dmFastPoll){window._dmFastPoll=setInterval(()=>{if(currentUser&&!document.hidden)checkUnreadDmCount();},90000);} // 90s: realtime already pushes new messages instantly
 
   // New password reset requests — alert Admin/Manager (own country
   // only), Super Admin (all except India), and Owner (everything),
@@ -6573,7 +6573,7 @@ let _liveSyncTimer=null,_leadCursor=null,_taskCursor=null,_liveBusy=false;
 function startLiveSync(){
   if(_liveSyncTimer)clearInterval(_liveSyncTimer);
   _leadCursor=new Date(Date.now()-120000).toISOString();_taskCursor=_leadCursor;
-  _liveSyncTimer=setInterval(()=>{if(!document.hidden)liveSyncTick();},20000); // 20s, and not while the tab is hidden (keeps database load low)
+  _liveSyncTimer=setInterval(()=>{if(!document.hidden)liveSyncTick();},45000); // 45s (was 20s), and not while the tab is hidden. Realtime gives instant updates; this is only the safety net, so it can be slow and keeps database load low
   if(!window._liveSyncHooked){
     window._liveSyncHooked=true;
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)liveSyncTick();});
@@ -6581,8 +6581,13 @@ function startLiveSync(){
     window.addEventListener('online',()=>liveSyncTick());
   }
 }
+let _lastLiveTick=0;
 async function liveSyncTick(){
   if(!currentUser||_liveBusy||!_leadCursor)return;
+  // Throttle: tab-focus and visibility events also call this, so quick tab
+  // switching used to fire a full round of queries every time. At most one per 15s.
+  if(Date.now()-_lastLiveTick<15000)return;
+  _lastLiveTick=Date.now();
   _liveBusy=true;
   pollNotifications();
   try{
@@ -14038,7 +14043,7 @@ function startNotificationEngine(){
   checks.forEach((fn,i)=>setTimeout(fn,i*400)); // initial run, staggered
   notificationInterval=setInterval(()=>{
     checks.forEach((fn,i)=>setTimeout(fn,i*2000)); // repeat run, more spread out
-  },60000); // every 60 seconds
+  },120000); // every 2 minutes (was 60s): reminders and announcements do not need to be faster
 }
 function stopNotificationEngine(){
   if(notificationInterval){clearInterval(notificationInterval);notificationInterval=null;}

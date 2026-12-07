@@ -5797,7 +5797,25 @@ async function onLoginGuarded(user){
 }
 async function onLogin(user){
   currentUser=user;
-  const{data:profile}=await sb.from('team').select('*').eq('id',user.id).single();
+  // Look the profile up with maybeSingle so "no row" and "lookup failed"
+  // are told apart. A failed lookup (timeout, network, database under load)
+  // must NOT be reported as "access removed". Retry once, then ask the
+  // person to try again instead of telling them their access is gone.
+  let profile=null,profErr=null;
+  for(let _try=0;_try<2;_try++){
+    const r=await sb.from('team').select('*').eq('id',user.id).maybeSingle();
+    profile=r.data;profErr=r.error;
+    if(profile||!profErr)break;
+    await new Promise(res=>setTimeout(res,1200));
+  }
+  if(!profile&&profErr){
+    console.error('Team profile lookup failed:',profErr);
+    await sb.auth.signOut();
+    document.getElementById('login-err').textContent='We could not load your profile just now (the server is busy or the connection dropped). Your access has NOT been removed. Please wait a minute and sign in again.';
+    document.getElementById('auth-screen').classList.remove('hidden');
+    document.getElementById('app').classList.remove('visible');
+    return;
+  }
   if(!profile){
     // Deleting someone from Team only removes their profile row — it does
     // NOT revoke their actual Supabase Auth login. Without this check,

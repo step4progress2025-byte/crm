@@ -3901,6 +3901,54 @@ function safeUrl(url){
   if(!/^https?:\/\//i.test(trimmed))return null;
   return trimmed;
 }
+// ── Private storage: stored file links open through short-lived signed links ──
+// Buckets listed here are private. Links saved in the database stay in the old
+// /object/public/ form; they are turned into signed links (valid 1 hour) at the
+// moment a person opens or plays them.
+const S4P_PRIVATE_BUCKETS=['document-attachments','call-recordings','sop-documents','university-attachments','chat-attachments'];
+const _s4pSignCache={};
+function s4pParseStorageUrl(u){
+  const m=String(u||'').match(/\/storage\/v1\/object\/public\/([^\/?#]+)\/([^?#]+)/);
+  if(!m||S4P_PRIVATE_BUCKETS.indexOf(m[1])<0)return null;
+  let p=m[2];try{p=decodeURIComponent(p);}catch(e){}
+  return{bucket:m[1],path:p};
+}
+async function s4pSignedUrl(u){
+  const info=s4pParseStorageUrl(u);
+  if(!info)return u;
+  const key=info.bucket+'/'+info.path, c=_s4pSignCache[key];
+  if(c&&c.exp>Date.now())return c.url;
+  try{
+    const{data,error}=await sb.storage.from(info.bucket).createSignedUrl(info.path,3600);
+    if(error||!data||!data.signedUrl){console.warn('Signed link failed',key,error);return null;}
+    _s4pSignCache[key]={url:data.signedUrl,exp:Date.now()+50*60*1000};
+    return data.signedUrl;
+  }catch(e){console.warn('Signed link failed',key,e);return null;}
+}
+// Links: open the file in a new tab through a signed link.
+document.addEventListener('click',function(e){
+  const a=e.target&&e.target.closest?e.target.closest('a[href]'):null;
+  if(!a||!s4pParseStorageUrl(a.getAttribute('href')))return;
+  e.preventDefault();e.stopPropagation();
+  const href=a.getAttribute('href');
+  const w=window.open('','_blank');
+  if(!w){try{toast('Please allow pop-ups for this site to open files.');}catch(x){}return;}
+  s4pSignedUrl(href).then(function(u){
+    if(!u){try{w.close();}catch(x){}try{toast('Could not open the file just now. Please try again.');}catch(x){}return;}
+    w.location.href=u;
+  });
+},true);
+// Audio, video, images, frames: swap the source for a signed link as they appear.
+let _s4pMediaTimer=null;
+function s4pFixMedia(){
+  document.querySelectorAll('audio[src*="/storage/v1/object/public/"],video[src*="/storage/v1/object/public/"],img[src*="/storage/v1/object/public/"],iframe[src*="/storage/v1/object/public/"],source[src*="/storage/v1/object/public/"]').forEach(function(el){
+    const src=el.getAttribute('src');
+    if(!s4pParseStorageUrl(src)||el.dataset.s4pBusy)return;
+    el.dataset.s4pBusy='1';
+    s4pSignedUrl(src).then(function(u){delete el.dataset.s4pBusy;if(u&&u!==src)el.setAttribute('src',u);});
+  });
+}
+new MutationObserver(function(){clearTimeout(_s4pMediaTimer);_s4pMediaTimer=setTimeout(s4pFixMedia,150);}).observe(document.documentElement,{childList:true,subtree:true});
 function emptyState(icon,text){return `<div class="empty-state"><div class="empty-state-icon">${icon}</div><div class="empty-state-text">${esc(text)}</div></div>`;}
 
 // ── Contact quick-buttons (#7) ─────────────────────────────────────

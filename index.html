@@ -2106,10 +2106,10 @@ What would you like help with today?</div>
         <select id="ann-person-value"></select>
       </div>
       <div class="ff"><label>Message</label><textarea id="ann-message" rows="3" style="width:100%;padding:9px;border:1px solid var(--line);border-radius:var(--r);font-family:var(--font-b);font-size:13px"></textarea></div>
-      <input type="file" id="ann-attach-input" style="display:none" onchange="handleAnnAttachSelected(this.files[0])">
-      <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
-        <button onclick="document.getElementById('ann-attach-input').click()" title="Attach a file" style="background:none;border:none;color:var(--ink3);cursor:pointer;font-size:16px"><i class="ti ti-paperclip"></i></button>
-        <span id="ann-attach-preview" style="font-size:11px;color:var(--ink3)"></span>
+      <input type="file" id="ann-attach-input" multiple style="display:none" onchange="handleAnnAttachSelected(this.files)">
+      <div style="display:flex;align-items:flex-start;gap:8px;margin-top:6px">
+        <button onclick="document.getElementById('ann-attach-input').click()" title="Attach files (you can pick several)" style="background:none;border:none;color:var(--ink3);cursor:pointer;font-size:16px"><i class="ti ti-paperclip"></i></button>
+        <div id="ann-attach-preview" style="font-size:11px;color:var(--ink3);display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:3px"></div>
       </div>
       <div style="display:flex;gap:8px;margin-top:10px">
         <button class="btn btn-p" onclick="postAnnouncement()">Post</button>
@@ -13919,7 +13919,8 @@ function renderAnnouncementFeed(){
   if(!mine.length){el.innerHTML=emptyState('📢','Nothing here yet.');return;}
   const canManageAll=isSuperAdmin;
   el.innerHTML=mine.map(a=>{
-    const attachHtml=a.attachment_url?`<div style="margin-top:6px"><a href="${esc(a.attachment_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--pine);text-decoration:underline"><i class="ti ti-paperclip"></i>${esc(a.attachment_filename||'Attachment')}</a></div>`:'';
+    const _annFiles=annFilesOf(a);
+    const attachHtml=_annFiles.length?`<div style="margin-top:6px;display:flex;flex-direction:column;gap:3px">${_annFiles.map(f=>`<a href="${esc(f.url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--pine);text-decoration:underline"><i class="ti ti-paperclip"></i>${esc(f.filename||'Attachment')}</a>`).join('')}</div>`:'';
     const canManageThis=canManageAll;
     const manageButtons=canManageThis?`<div style="display:flex;gap:4px;flex-shrink:0">
         <button onclick="editAnnouncement('${a.id}')" title="Edit" style="background:none;border:none;color:var(--ink3);cursor:pointer;font-size:13px;padding:0 3px"><i class="ti ti-pencil"></i></button>
@@ -13969,8 +13970,8 @@ function openAnnouncementComposer(existingAnn){
   document.getElementById('ann-composer').style.display='block';
   document.getElementById('ann-target-type').value=existingAnn?.target_type||'all';
   document.getElementById('ann-message').value=existingAnn?.message||'';
-  stagedAnnAttachment=existingAnn?.attachment_url?{url:existingAnn.attachment_url,filename:existingAnn.attachment_filename}:null;
-  document.getElementById('ann-attach-preview').innerHTML=stagedAnnAttachment?`<i class="ti ti-paperclip"></i> ${esc(stagedAnnAttachment.filename||'Attachment')}`:'';
+  stagedAnnAttachments=existingAnn?annFilesOf(existingAnn):[];
+  renderAnnAttachPreview();
   const personSel=document.getElementById('ann-person-value');
   personSel.innerHTML=(teamList||[]).filter(t=>t.id!==currentUser?.id).map(t=>`<option value="${t.id}">${esc(t.full_name||t.email||'—')}</option>`).join('');
   if(existingAnn?.target_type==='team')document.getElementById('ann-team-value').value=existingAnn.target_value||'';
@@ -13999,26 +14000,62 @@ async function deleteAnnouncement(id){
 function closeAnnouncementComposer(){
   document.getElementById('ann-composer').style.display='none';
   editingAnnouncementId=null;
+  stagedAnnAttachments=[];
 }
 function syncAnnouncementTargetUI(){
   const type=document.getElementById('ann-target-type').value;
   document.getElementById('ann-team-picker').style.display=type==='team'?'block':'none';
   document.getElementById('ann-person-picker').style.display=type==='individual'?'block':'none';
 }
-let stagedAnnAttachment=null;
-async function handleAnnAttachSelected(file){
-  if(!file)return;
+// Announcements can carry several files. Each file is {url, filename}.
+let stagedAnnAttachments=[];
+let _annUploading=false;
+const ANN_MAX_FILES=10;
+// Old announcements keep one file in attachment_url/attachment_filename; new ones use the attachments list.
+function annFilesOf(a){
+  if(!a)return[];
+  if(Array.isArray(a.attachments)&&a.attachments.length)return a.attachments.filter(f=>f&&f.url);
+  return a.attachment_url?[{url:a.attachment_url,filename:a.attachment_filename||'Attachment'}]:[];
+}
+function renderAnnAttachPreview(){
+  const el=document.getElementById('ann-attach-preview');
+  if(!el)return;
+  el.innerHTML=stagedAnnAttachments.map((f,i)=>`<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg2,#f3f3f3);border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 8px"><i class="ti ti-paperclip"></i>${esc(f.filename||'Attachment')}<button onclick="removeAnnAttachment(${i})" title="Remove" style="background:none;border:none;cursor:pointer;color:var(--ink3);font-size:14px;line-height:1;padding:0 3px">&times;</button></span>`).join('');
+}
+function removeAnnAttachment(i){
+  stagedAnnAttachments.splice(i,1);
+  renderAnnAttachPreview();
+}
+async function handleAnnAttachSelected(fileList){
+  const files=Array.from(fileList||[]);
+  const input=document.getElementById('ann-attach-input');
+  if(!files.length)return;
+  const room=ANN_MAX_FILES-stagedAnnAttachments.length;
+  if(room<=0){toast('You can attach up to '+ANN_MAX_FILES+' files.');if(input)input.value='';return;}
+  const picked=files.slice(0,room);
+  if(files.length>room)toast('Only '+ANN_MAX_FILES+' files can be attached; the extra ones were skipped.');
   const preview=document.getElementById('ann-attach-preview');
-  preview.textContent='Uploading…';
-  const path=`${currentUser?.id||'anon'}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
-  const{error:upErr}=await sb.storage.from('chat-attachments').upload(path,file);
-  if(upErr){preview.textContent='Upload failed: '+upErr.message;stagedAnnAttachment=null;return;}
-  const{data:pub}=sb.storage.from('chat-attachments').getPublicUrl(path);
-  stagedAnnAttachment={url:pub?.publicUrl||null,filename:file.name};
-  preview.innerHTML=`<i class="ti ti-paperclip"></i> ${esc(file.name)}`;
+  _annUploading=true;
+  const failed=[];
+  for(let i=0;i<picked.length;i++){
+    const file=picked[i];
+    if(preview&&picked.length>0)preview.insertAdjacentHTML('beforeend','<span id="ann-upl-note">Uploading '+(i+1)+' of '+picked.length+'…</span>');
+    const path=`${currentUser?.id||'anon'}/${Date.now()}_${i}_${file.name.replace(/[^a-zA-Z0-9._-]/g,'_')}`;
+    const{error:upErr}=await sb.storage.from('chat-attachments').upload(path,file);
+    const note=document.getElementById('ann-upl-note');if(note)note.remove();
+    if(upErr){failed.push(file.name+' ('+upErr.message+')');continue;}
+    const{data:pub}=sb.storage.from('chat-attachments').getPublicUrl(path);
+    stagedAnnAttachments.push({url:pub?.publicUrl||null,filename:file.name});
+    renderAnnAttachPreview();
+  }
+  _annUploading=false;
+  renderAnnAttachPreview();
+  if(input)input.value='';
+  if(failed.length)toast('Could not upload: '+failed.join('; '));
 }
 async function postAnnouncement(){
   if(!isSuperAdmin){toast('Only Super Admin can post announcements.');return;}
+  if(_annUploading){toast('Please wait: files are still uploading.');return;}
   const type=document.getElementById('ann-target-type').value;
   const message=(document.getElementById('ann-message').value||'').trim();
   if(!message){toast('Write a message first.');return;}
@@ -14033,24 +14070,37 @@ async function postAnnouncement(){
     if(!target_value){toast('Pick a person to send this to.');return;}
   }
 
+  // The first file also goes in the old single-file columns so older code keeps working.
+  const _files=stagedAnnAttachments.filter(f=>f&&f.url);
+  const _fileFields={
+    attachment_url:_files[0]?.url||null,
+    attachment_filename:_files[0]?.filename||null,
+  };
+  // If the "attachments" column has not been added to the database yet, fall back to the first file only.
+  async function _saveAnn(extra,write){
+    let res=await write({...extra,attachments:_files});
+    if(res.error&&/attachments/i.test(res.error.message||'')){
+      res=await write(extra);
+      if(!res.error&&_files.length>1)toast('Saved with the first file only: run the announcements SQL update to allow several files.');
+    }
+    return res;
+  }
   if(editingAnnouncementId){
-    const{error}=await sb.from('announcements').update({
+    const{error}=await _saveAnn({
       target_type:type,target_value,target_label,
       message,
-      attachment_url:stagedAnnAttachment?.url||null,
-      attachment_filename:stagedAnnAttachment?.filename||null,
+      ..._fileFields,
       edited_at:new Date().toISOString(),
-    }).eq('id',editingAnnouncementId);
+    },(row)=>sb.from('announcements').update(row).eq('id',editingAnnouncementId));
     if(error){toast('Error updating announcement: '+error.message);return;}
     toast('Announcement updated!');
   } else {
-    const{error}=await sb.from('announcements').insert({
+    const{error}=await _saveAnn({
       author_id:currentUser?.id,author_name:myName,
       target_type:type,target_value,target_label,
       message,
-      attachment_url:stagedAnnAttachment?.url||null,
-      attachment_filename:stagedAnnAttachment?.filename||null,
-    });
+      ..._fileFields,
+    },(row)=>sb.from('announcements').insert(row));
     if(error){toast('Error posting announcement: '+error.message);return;}
     toast('Announcement posted!');
   }

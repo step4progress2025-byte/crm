@@ -519,6 +519,20 @@ body{font-family:var(--font-b);color:var(--ink);font-size:14px}
   100%{background:transparent;}
 }
 .new-lead-flash{animation:newLeadFlash 3s ease-out;}
+
+.s4p-radio-row{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;padding:8px 0}
+.ff .s4p-radio-opt{display:inline-flex;align-items:center;gap:8px;flex:0 0 auto;font-size:13px;font-weight:500;cursor:pointer;text-transform:none;letter-spacing:0;white-space:nowrap;margin:0}
+.ff .s4p-radio-opt input[type=radio],.ff input[type=radio],.ff input[type=checkbox]{width:16px;height:16px;min-width:16px;padding:0;margin:0;flex:0 0 16px}
+/* ---- Mac / Safari polish: same icon size, gaps and field heights as Windows ---- */
+html{-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+.ti{line-height:1;display:inline-block;vertical-align:middle}
+.btn i,.ni i,.sb-logout i,.card-t i,.tb-title i{display:inline-flex;align-items:center;justify-content:center;line-height:1;flex-shrink:0}
+.btn,.ni,.sb-logout{-webkit-appearance:none;appearance:none;line-height:1.25}
+.btn i{width:16px;height:16px;font-size:15px}
+.ff select,.fbar select,select.btn{-webkit-appearance:none;appearance:none;min-height:36px;padding-right:30px;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>");background-repeat:no-repeat;background-position:right 12px center}
+.ff input:not([type=checkbox]):not([type=radio]):not([type=file]),.fbar input:not([type=checkbox]):not([type=radio]):not([type=file]),.ff textarea{-webkit-appearance:none;appearance:none}
+.ff input[type=date]{min-height:36px}
+.mover{-webkit-backdrop-filter:none}
 </style>
 </head>
 <body>
@@ -1981,7 +1995,7 @@ What would you like help with today?</div>
         <select id="f-agent" onchange="onAgentSelectChange(this)"><option value="">No agent</option><option value="__manual__">Agent (type name)…</option></select>
       </div>
       <div class="ff"><label>Sub-agent (optional)</label>
-        <input id="f-sub-agent" maxlength="120" placeholder="Name of the sub-agent who brought this student">
+        <input id="f-sub-agent" name="s4p-subagent-ref" maxlength="120" placeholder="Sub-agent who brought this student (if any)" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')">
       </div>
       <div class="ff"><label>Status</label>
         <select id="f-status">
@@ -2012,11 +2026,11 @@ What would you like help with today?</div>
       </div>
       <div class="ff full" id="f-assign-mode-wrap" style="display:none">
         <label>Counsellor assignment</label>
-        <div style="display:flex;gap:16px;align-items:center;padding:8px 0">
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer">
+        <div class="s4p-radio-row">
+          <label class="s4p-radio-opt">
             <input type="radio" name="f-assign-mode" value="auto" checked onchange="toggleAssignMode()"> Round-robin (auto)
           </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;cursor:pointer">
+          <label class="s4p-radio-opt">
             <input type="radio" name="f-assign-mode" value="manual" onchange="toggleAssignMode()"> Manual — pick counsellor
           </label>
         </div>
@@ -2651,7 +2665,7 @@ What would you like help with today?</div>
   <div class="modal" style="width:440px">
     <div class="mhead"><span class="mtitle">Agent details</span><button class="mclose" onclick="cancelAgentManual()">×</button></div>
     <div class="fg">
-      <div class="ff full"><label>Agent name <span style="color:var(--rose)">*</span></label><input id="agent-manual-name" placeholder="Type the agent's name" maxlength="120"></div>
+      <div class="ff full"><label>Agent name <span style="color:var(--rose)">*</span></label><input id="agent-manual-name" name="s4p-agentname-ref" placeholder="Type the agent's name" maxlength="120" autocomplete="off" data-lpignore="true" data-1p-ignore="true"></div>
       <div class="ff full"><label>Notes</label><textarea id="agent-manual-notes" rows="4" placeholder="Add notes about this agent or referral (optional)" style="width:100%"></textarea></div>
     </div>
     <div class="mfoot">
@@ -5279,6 +5293,13 @@ async function submitTransferLead(){
   if(skipped.length)toast(`${skipped.length} not moved: ${skipped[0].reason}${skipped.length>1?' (+ more)':''}`);
   if(failMsg)toast('Stopped part-way: '+failMsg);
 }
+// A sub-agent is never the same person as the agent (a Mac/Safari autofill was copying the agent's name in). Treat a match as empty.
+function s4pCleanSubAgent(sub,agent){
+  const n=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase();
+  if(sub&&n(sub)===n(agent)){try{toast('Sub-agent was the same as the agent, so it was left blank.');}catch(e){}return null;}
+  return sub||null;
+}
+function s4pShowSub(l){const n=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase();return(l&&l.sub_agent&&n(l.sub_agent)!==n(l.agent))?l.sub_agent:'';}
 function populateAgentDropdown(){
   const sel=document.getElementById('f-agent');
   if(!sel)return;
@@ -7701,7 +7722,7 @@ function _renderLeadsCore(){
       <td style="font-size:12px;color:var(--ink3)" onclick="event.stopPropagation()">${renderSubTeamCell(l,'application_team','Application Team')}</td>
       <td style="font-size:12px;color:var(--ink3)" onclick="event.stopPropagation()">${renderSubTeamCell(l,'visa_team','Visa Team')}</td>
       <td style="font-size:12px;color:var(--ink3)" onclick="event.stopPropagation()">${renderSubTeamCell(l,'sop_team','SOP Team')}</td>
-      <td style="font-size:12px;color:var(--ink3)">${esc(l.agent||'—')}${l.sub_agent?'<div style="font-size:11px;opacity:.8">via '+esc(l.sub_agent)+'</div>':''}</td>
+      <td style="font-size:12px;color:var(--ink3)">${esc(l.agent||'—')}${s4pShowSub(l)?'<div style="font-size:11px;opacity:.8">via '+esc(s4pShowSub(l))+'</div>':''}</td>
     </tr>`;
   };
   const _lim=Math.max(window._leadRenderLimit||LEAD_CHUNK,LEAD_CHUNK);
@@ -7812,7 +7833,7 @@ function openDetail(id){
   document.getElementById('d-dob').textContent=l.dob||'—';
   document.getElementById('d-qual').textContent=l.qualification||'—';
   document.getElementById('d-prog').textContent=l.program||'—';
-  {const _a=document.getElementById('d-agent'),_b=document.getElementById('d-subagent');if(_a)_a.textContent=l.agent||'—';if(_b)_b.textContent=l.sub_agent||'—';}
+  {const _a=document.getElementById('d-agent'),_b=document.getElementById('d-subagent');if(_a)_a.textContent=l.agent||'—';if(_b)_b.textContent=s4pShowSub(l)||'—';}
   document.getElementById('d-dest').textContent=l.destination||'—';
   document.getElementById('d-src').textContent=l.source||'—';
   ['campaign','adset','ad'].forEach(f=>{
@@ -7873,7 +7894,7 @@ function openLeadDetail(id){
   document.getElementById('ld-dob').textContent=l.dob||'—';
   document.getElementById('ld-qual').textContent=l.qualification||'—';
   document.getElementById('ld-prog').textContent=l.program||'—';
-  {const _a=document.getElementById('ld-agent'),_b=document.getElementById('ld-subagent');if(_a)_a.textContent=l.agent||'—';if(_b)_b.textContent=l.sub_agent||'—';}
+  {const _a=document.getElementById('ld-agent'),_b=document.getElementById('ld-subagent');if(_a)_a.textContent=l.agent||'—';if(_b)_b.textContent=s4pShowSub(l)||'—';}
   document.getElementById('ld-dest').textContent=l.destination||'—';
   document.getElementById('ld-src').textContent=l.source||'—';
   ['campaign','adset','ad'].forEach(f=>{
@@ -10057,7 +10078,7 @@ function openAddLead(){
   if(canSwitchOpsViewUser()&&superAdminOpsView==='Domestic'){try{syncMobileCode();syncBudgetCurrency();}catch(e){}}
   document.getElementById('f-status').value='New Enquiry';
   document.getElementById('f-prio').value='Medium';
-  document.getElementById('f-agent').value='';_agentPrevValue='';window._agentManualNote=null;{const _sa=document.getElementById('f-sub-agent');if(_sa)_sa.value='';}
+  document.getElementById('f-agent').value='';_agentPrevValue='';window._agentManualNote=null;{const _sa=document.getElementById('f-sub-agent');if(_sa){_sa.value='';_sa.setAttribute('readonly','');[150,600].forEach(ms=>setTimeout(()=>{if(document.activeElement!==_sa&&!editMode)_sa.value='';},ms));}}
   document.getElementById('f-pob').value='';
   populateCounsellorDropdown();
   populateAgentDropdown();
@@ -10284,7 +10305,7 @@ async function saveLead(){
     priority:document.getElementById('f-prio').value,
     counsellor:document.getElementById('f-counsel').value,
     agent:document.getElementById('f-agent').value||null,
-    sub_agent:(document.getElementById('f-sub-agent').value||'').trim()||null,
+    sub_agent:s4pCleanSubAgent((document.getElementById('f-sub-agent').value||'').trim()||null,document.getElementById('f-agent').value),
     application_team:document.getElementById('f-application-team').value||null,
     visa_team:document.getElementById('f-visa-team').value||null,
     sop_team:document.getElementById('f-sop-team').value||null,

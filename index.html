@@ -5550,7 +5550,7 @@ function isLimitedInviter(){return !isSuperAdmin&&!isDirectorInviter()&&(USER_IN
 // into their OWN country only (the database enforces the same rules).
 function canInviteUsers(){return (isSuperAdmin&&!isViewOnly)||USER_INVITER_EMAILS.includes(String(currentUser?.email||'').toLowerCase())||isDirectorInviter()||isLimitedInviter();}
 const LIMITED_INVITE_ROLES=['Counsellor','Application Team','Visa Team','SOP Team','Digital Marketing','HR','Agent'];
-const SUPER_ADMIN_EMAILS=['india@step4progress.com','jisan@step4progress.co.uk','simun@step4progress.co.uk','info@step4progress.co.uk','pavitra@step4progress.com'];
+const SUPER_ADMIN_EMAILS=['india@step4progress.com','jisan@step4progress.co.uk','simun@step4progress.co.uk','info@step4progress.co.uk','sivaprakash@step4progress.com'];
 // VIEW-ONLY viewers: see everything a Super Admin (Jisan) sees — all teams/offices except India — but cannot change anything.
 const VIEW_ONLY_EMAILS=[]; // Simun now has Jisan-level (near-owner) access, so nobody is view-only any more
 let isViewOnly=false;
@@ -5613,7 +5613,7 @@ function effectiveTeamCategory(member){
 }
 function canSwitchOpsViewUser(){
   const email=String(currentUser?.email||'').trim().toLowerCase();
-  return !!(isSuperAdmin||isOwner||email==='india@step4progress.com'||email==='pavitra@step4progress.com'||email==='jisan@step4progress.co.uk'||email==='info@step4progress.co.uk');
+  return !!(isSuperAdmin||isOwner||email==='india@step4progress.com'||email==='sivaprakash@step4progress.com'||email==='jisan@step4progress.co.uk'||email==='info@step4progress.co.uk');
 }
 const OWNER_EMAIL='india@step4progress.com';
 // OWNERS is a set of untouchable-root accounts — each with their own
@@ -5623,7 +5623,7 @@ const OWNER_EMAIL='india@step4progress.com';
 // what SUPER_ADMIN_EMAILS alone already gives).
 const OWNERS={
   'india@step4progress.com':'Owner',
-  'pavitra@step4progress.com':'Platform Administrator',
+  'sivaprakash@step4progress.com':'Administrator',
 };
 let myOffice=null, isSuperAdmin=false, isOwner=false, myOwnerTitle=null, myName=null, myRole='Counsellor', myCountry=null, myTeamCategory='International', canSeeFinance=false;
 let superAdminOpsView=null; // 'International' | 'Domestic' | null (non-Super-Admins always null, unused)
@@ -7587,7 +7587,7 @@ function fillSelectKeep(sel,placeholder,values,isCount){
   sel.innerHTML=`<option value="">${placeholder}</option>`+uniq.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');
   sel.value=cur||'';
 }
-const TRACKER_EMAILS=['india@step4progress.com','pavitra@step4progress.com'];
+const TRACKER_EMAILS=['india@step4progress.com','sivaprakash@step4progress.com'];
 const _deepLeadId=new URLSearchParams(location.search).get('lead'); // link from the Applications Tracker: opens this lead
 function stSelected(){const el=document.getElementById('ls-st');return el&&el.value?el.value.split('|').filter(Boolean):[];}
 function syncStFilter(){
@@ -9097,7 +9097,7 @@ function canManageTaskClient(t){
   const staff=teamList.find(x=>(x.full_name||'').trim()===assignee);
   const leadCountry=(t?.leads?.country||'').trim();
   const email=(currentUser?.email||'').toLowerCase();
-  if(isOwner||email==='pavitra@step4progress.com') return true;
+  if(isOwner||email==='sivaprakash@step4progress.com') return true;
   if(isJisanOrSimun()) return leadCountry.toLowerCase()===String(myCountry||'').toLowerCase();
   if(myRole==='Counsellor'||['Application Team','Visa Team','SOP Team'].includes(myRole)||myTeamCategory==='Agent') return assignee===myName;
   if(['Admin','Manager','Director'].includes(myRole)) return !!staff&&staff.country===myCountry&&effectiveTeamCategory(staff)===myTeamCategory;
@@ -9113,7 +9113,7 @@ function canDeleteTaskClient(t){
   // delete tasks in the data they can see; country Management can delete
   // only inside its own visible workstream.
   const email=String(currentUser?.email||'').trim().toLowerCase();
-  if(isOwner||isSuperAdmin||email==='india@step4progress.com'||email==='pavitra@step4progress.com'||email==='jisan@step4progress.co.uk'||email==='info@step4progress.co.uk') return true;
+  if(isOwner||isSuperAdmin||email==='india@step4progress.com'||email==='sivaprakash@step4progress.com'||email==='jisan@step4progress.co.uk'||email==='info@step4progress.co.uk') return true;
   if(['Manager','Admin','Director'].includes(myRole)) return canManageTaskClient(t);
   return false;
 }
@@ -9148,7 +9148,7 @@ async function openTaskDetail(taskId){
   const assignee=(t.assigned_to||'').trim();
   const staff=teamList.find(x=>(x.full_name||'').trim()===assignee);
   const allowed=(()=>{
-    if(isOwner||isSuperAdmin)return isOwner || t.leads?.country!=='India' || (currentUser?.email||'').toLowerCase()==='pavitra@step4progress.com';
+    if(isOwner||isSuperAdmin)return isOwner || t.leads?.country!=='India' || (currentUser?.email||'').toLowerCase()==='sivaprakash@step4progress.com';
     if(myRole==='Counsellor'||['Application Team','Visa Team','SOP Team'].includes(myRole)||myTeamCategory==='Agent')return assignee===myName;
     if(['Admin','Manager','Director'].includes(myRole))return !!staff&&staff.country===myCountry&&effectiveTeamCategory(staff)===myTeamCategory;
     return assignee===myName;
@@ -9543,7 +9543,7 @@ async function renderTaskDashboard(){
     if(normalizePersonName(assignee)==='anushree jena')return 'Domestic';
     return 'International';
   };
-  const isElevatedGlobal=isOwner || ((currentUser?.email||'').toLowerCase()==='pavitra@step4progress.com');
+  const isElevatedGlobal=isOwner || ((currentUser?.email||'').toLowerCase()==='sivaprakash@step4progress.com');
   const isJisan=JISAN_TIER_EMAILS.includes((currentUser?.email||'').toLowerCase()); // Jisan/Simun: own-country tasks only
   const isOwnCountryStaff=staff=>staff && myCountry && staff.country===myCountry;
   if(isElevatedGlobal && !superAdminOpsView){
@@ -15288,7 +15288,7 @@ async function deleteWhatsAppCall(id){
 // ── Access & Password Activity (India, Pavitra, Jisan only) ──────────
 function canSeeAccessAudit(){
   const e=String(currentUser?.email||'').toLowerCase();
-  return ['india@step4progress.com','pavitra@step4progress.com'].includes(e);
+  return ['india@step4progress.com','sivaprakash@step4progress.com'].includes(e);
 }
 function clearAccessAudit(){['aa-summary','aa-invites-tbody','aa-resets-tbody','aa-transfers-tbody'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});}
 async function renderAccessAudit(){
